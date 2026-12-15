@@ -16,6 +16,7 @@ import {
   parseDefaultRouteIface,
   parseNetBytes,
   parseDiskSectors,
+  buildStepTable,
   matrixLabel,
   downsampleMax,
 } from "./index.js";
@@ -716,4 +717,26 @@ test("downsampleMax keeps spikes and stays within maxPoints", () => {
   const out = downsampleMax(ys, 120);
   assert.ok(out.length <= 120);
   assert.equal(Math.max(...out), 98);
+});
+
+test("buildStepTable attributes samples to the step they ran in", () => {
+  const origin = Date.parse("2025-01-01T00:00:00Z");
+  const step = (name: string, from: number, to: number): GhStep => ({
+    name,
+    conclusion: "success",
+    started_at: new Date(origin + from * 1000).toISOString(),
+    completed_at: new Date(origin + to * 1000).toISOString(),
+  });
+  const row = (elapsed: number, mem: number, cpu: number) => [elapsed, mem, cpu, 0, 0, 0, 0];
+  // the 11s sample mostly measured `a | b`, but its memory reading is from `build`
+  const rows = [row(5, 100, 10), row(10, 200, 30), row(11, 900, 50), row(16, 700, 90)];
+  const steps = [step("a | b", 0, 11), step("build", 11, 20), step("blip", 20, 21)];
+
+  const table = buildStepTable(rows, steps, origin, 5);
+
+  assert.deepEqual(table.split("\n").slice(4, -1), [
+    "| a &#124; b | 11s | 30% | 50% | 150 MB | 200 MB |",
+    "| build | 9s | 90% | 90% | 800 MB | 900 MB |",
+  ]);
+  assert.equal(buildStepTable(rows, steps, NaN, 5), "");
 });

@@ -1,8 +1,8 @@
 # resource-sampler-action
 
 Tracks a runner's CPU, memory, I/O wait, disk and network for the length of a
-job and draws the timeseries plus a step-timeline waterfall into the job
-summary.
+job and draws the timeseries, CPU and memory per step, and a step-timeline
+waterfall into the job summary.
 
 ## Usage
 
@@ -11,7 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      actions: read # for the step waterfall; charts work without it
+      actions: read # for the per-step table and waterfall; charts work without it
     steps:
       - uses: ilyalavrenov/resource-sampler-action@v1
       # ... rest of your job ...
@@ -42,7 +42,7 @@ runner name and PR number stay off the metrics to keep the series count down.
 | --------------- | ----------------------- | -------------------------------------------------- |
 | `interval`      | `5`                     | Seconds between samples.                           |
 | `max-points`    | `120`                   | Max points plotted per chart (max of each bucket). |
-| `github-token`  | `${{ github.token }}`   | Reads step timings for the waterfall.              |
+| `github-token`  | `${{ github.token }}`   | Reads step timings for the table and waterfall.    |
 | `matrix`        | `${{ toJSON(matrix) }}` | Sent as `ci_matrix` to tell matrix jobs apart.     |
 | `otlp-endpoint` | `""`                    | OTLP/HTTP endpoint. Unset disables the push.       |
 | `otlp-auth`     | `""`                    | `Authorization` header for the endpoint.           |
