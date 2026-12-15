@@ -16,6 +16,8 @@ import {
   parseDefaultRouteIface,
   parseNetBytes,
   parseDiskSectors,
+  matrixLabel,
+  downsampleMax,
 } from "./index.js";
 
 type GhStep = {
@@ -688,4 +690,30 @@ test("parseDiskSectors excludes md, nbd and zram pseudo/aggregate block devices"
     "",
   ].join("\n");
   assert.deepEqual(parseDiskSectors(stats, null), { sectors: 3000 });
+});
+
+test("matrix jobs get distinct metric labels, other jobs get none", () => {
+  const label = (raw: string) => {
+    const payload = buildOtlpPayload(ROWS, ORIGIN_MS, { ...ENV, STATE_matrix: matrixLabel(raw) });
+    const attrs =
+      payload.resourceMetrics[0].scopeMetrics[0].metrics[0].gauge.dataPoints[0].attributes;
+    return attrs.find((a) => a.key === "ci.matrix")?.value.stringValue;
+  };
+  assert.equal(label('{\n  "os": "ubuntu",\n  "node": 22\n}'), '{ "os": "ubuntu", "node": 22 }');
+  assert.equal(label("null"), undefined);
+});
+
+test("root span is Error when a step failed, Unset when none has", () => {
+  const rootStatus = (job: GhJob, steps: GhStep[]) =>
+    buildTracePayload(job, steps, ENV, fakeIdGen())!.resourceSpans[0].scopeSpans[0].spans[0].status;
+  const passing = JOB.steps!.filter((s) => s.conclusion !== "failure");
+  assert.deepEqual(rootStatus(JOB, JOB.steps!), { code: 2 });
+  assert.deepEqual(rootStatus(JOB, passing), { code: 0 });
+});
+
+test("downsampleMax keeps spikes and stays within maxPoints", () => {
+  const ys = Array.from({ length: 241 }, (_, i) => (i === 101 ? 98 : 10));
+  const out = downsampleMax(ys, 120);
+  assert.ok(out.length <= 120);
+  assert.equal(Math.max(...out), 98);
 });

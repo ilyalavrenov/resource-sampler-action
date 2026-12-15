@@ -19,13 +19,19 @@ inputs:
     required: false
     default: "5"
   max-points:
-    description: Max points to plot on the line (samples are downsampled to fit).
+    description: Max points to plot on the line (each point is the max of its bucket).
     required: false
     default: "120"
   github-token:
     description: Token used to read this job's step timings for the waterfall.
     required: false
     default: ${{ github.token }}
+  matrix:
+    description: >-
+      Sent as the ci.matrix attribute so matrix jobs don't share a series.
+      Override with a shorter value for a tidier label.
+    required: false
+    default: ${{ toJSON(matrix) }}
   otlp-endpoint:
     description: >-
       Base URL of any OTLP-compatible HTTP endpoint/collector to push samples to.
