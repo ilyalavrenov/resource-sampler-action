@@ -711,6 +711,40 @@ function allSteps(steps: GhStep[]): { name: string; start: number; end: number }
     }));
 }
 
+function buildStepTable(
+  rows: CsvRow[],
+  steps: GhStep[],
+  originMs: number,
+  intervalSecs: number,
+): string {
+  const lines = allSteps(steps).flatMap((s) => {
+    const during = (col: number, lagSecs: number) =>
+      rows
+        .filter((r) => {
+          const t = originMs + (r[COL.elapsed] - lagSecs) * 1000;
+          return t >= s.start && t < s.end;
+        })
+        .map((r) => r[col]);
+    // A CPU sample averages the interval before it, so place it at the midpoint.
+    const cpu = during(COL.cpu, intervalSecs / 2);
+    const mem = during(COL.mem, 0);
+    if (cpu.length === 0 || mem.length === 0) return [];
+    const avg = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
+    const name = s.name.replace(/\|/g, "&#124;");
+    const secs = Math.round((s.end - s.start) / 1000);
+    return `| ${name} | ${secs}s | ${avg(cpu)}% | ${Math.round(Math.max(...cpu))}% | ${avg(mem)} MB | ${Math.max(...mem)} MB |`;
+  });
+  if (lines.length === 0) return "";
+  return [
+    `**Usage by step** (steps under ${intervalSecs}s may be missing)`,
+    "",
+    "| Step | Duration | CPU avg | CPU peak | Memory avg | Memory peak |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ...lines,
+    "",
+  ].join("\n");
+}
+
 function buildWaterfall(steps: GhStep[]): string {
   const rows = allSteps(steps);
   if (rows.length === 0) return "";
@@ -756,7 +790,12 @@ function readRows(): CsvRow[] {
     .map((l) => l.split(",").map(Number));
 }
 
-function buildCharts(rows: CsvRow[], maxPoints: number, interval: string): string {
+function buildUsage(
+  rows: CsvRow[],
+  stepTable: string,
+  maxPoints: number,
+  interval: string,
+): string {
   const peak = rows.reduce(
     (p, r) => ({
       mem: Math.max(p.mem, r[COL.mem]),
@@ -785,8 +824,9 @@ function buildCharts(rows: CsvRow[], maxPoints: number, interval: string): strin
   const netMax = Math.round(peak.net * 1.1) + 1;
 
   return [
-    `Peak CPU **${peak.cpu}%** · peak memory **${peak.mem} MB** · peak iowait **${peak.iowait}%** · peak disk **${peak.disk} MB/s** · peak network **${peak.net} MB/s** · sampled every ${interval}s over ${rows.length} points.`,
+    `Peak CPU **${peak.cpu}%** of ${os.cpus().length} cores · peak memory **${peak.mem} MB** of ${Math.round(os.totalmem() / MIB)} MB · peak iowait **${peak.iowait}%** · peak disk **${peak.disk} MB/s** · peak network **${peak.net} MB/s** · sampled every ${interval}s over ${rows.length} points.`,
     "",
+    stepTable,
     "**CPU (% of all cores)**",
     buildChart("CPU percent over time (s)", "percent", 100, xMax, [{ ys: cpu, color: CPU_COLOR }]),
     "**Memory (MB)**",
@@ -821,15 +861,15 @@ async function publish(): Promise<void> {
   const maxPoints = Number(process.env.STATE_maxPoints);
   const interval = process.env.STATE_interval!;
 
-  let waterfall = "";
   const job = await fetchJob();
   const steps = job?.steps || null;
-  if (steps) waterfall = buildWaterfall(steps);
   const originMs = fs.existsSync(START_PATH) ? Number(fs.readFileSync(START_PATH, "utf8")) : NaN;
+  const waterfall = steps ? buildWaterfall(steps) : "";
+  const stepTable = steps ? buildStepTable(rows, steps, originMs, Number(interval)) : "";
 
   const usage =
     rows.length > 0
-      ? buildCharts(rows, maxPoints, interval)
+      ? buildUsage(rows, stepTable, maxPoints, interval)
       : `_No samples collected (needs a Linux runner and a job longer than ${interval}s)._\n`;
   appendSummary(["### Resource usage", "", usage, waterfall].join("\n"));
 
@@ -867,6 +907,7 @@ export {
   parseDefaultRouteIface,
   parseNetBytes,
   parseDiskSectors,
+  buildStepTable,
   matrixLabel,
   downsampleMax,
   fetchJob,
