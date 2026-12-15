@@ -735,8 +735,8 @@ test("buildStepTable attributes samples to the step they ran in", () => {
   const table = buildStepTable(rows, steps, origin, 5);
 
   assert.deepEqual(table.split("\n").slice(4, -1), [
-    "| a &#124; b | 11s | 30% | 50% | 150 MB | 200 MB |",
-    "| build | 9s | 90% | 90% | 800 MB | 900 MB |",
+    "| `` a \\| b `` | 11s | 30% | 50% | 150 MB | 200 MB |",
+    "| `` build `` | 9s | 90% | 90% | 800 MB | 900 MB |",
   ]);
   assert.equal(buildStepTable(rows, steps, NaN, 5), "");
 });
