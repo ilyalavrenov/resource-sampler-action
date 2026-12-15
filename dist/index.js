@@ -16,6 +16,10 @@ exports.postOtlp = postOtlp;
 exports.parseDefaultRouteIface = parseDefaultRouteIface;
 exports.parseNetBytes = parseNetBytes;
 exports.parseDiskSectors = parseDiskSectors;
+exports.matrixLabel = matrixLabel;
+exports.downsampleMax = downsampleMax;
+exports.fetchJob = fetchJob;
+exports.publish = publish;
 const fs_1 = __importDefault(require("fs"));
 const os_1 = __importDefault(require("os"));
 const path_1 = __importDefault(require("path"));
@@ -155,6 +159,7 @@ function ciResourceAttributes(env) {
         ["ci.repo", env.GITHUB_REPOSITORY],
         ["ci.workflow", env.GITHUB_WORKFLOW],
         ["ci.job", env.GITHUB_JOB],
+        ["ci.matrix", env.STATE_matrix],
         ["ci.run_id", env.GITHUB_RUN_ID],
         ["ci.run_attempt", env.GITHUB_RUN_ATTEMPT],
         ["ci.run_number", env.GITHUB_RUN_NUMBER],
@@ -243,7 +248,7 @@ function otlpTarget() {
 }
 async function pushOtlp(rows, originMs) {
     const target = otlpTarget();
-    if (!target)
+    if (!target || rows.length === 0)
         return;
     if (!Number.isFinite(originMs)) {
         console.log("[resource-sampler] otlp push skipped: no sampler origin timestamp");
@@ -269,6 +274,10 @@ function spanStatus(conclusion) {
         return { code: 2 };
     }
     return { code: 0 };
+}
+function jobStatus(job, steps) {
+    const failed = steps.find((s) => spanStatus(s.conclusion).code === 2);
+    return spanStatus(job.conclusion ?? failed?.conclusion ?? null);
 }
 function parseMs(iso) {
     return iso ? Date.parse(iso) : NaN;
@@ -296,7 +305,7 @@ function buildTracePayload(job, steps, env, idGen = genId) {
         kind: 1,
         startTimeUnixNano: String(jobStart * 1e6),
         endTimeUnixNano: String(jobEnd * 1e6),
-        status: spanStatus(job.conclusion ?? null),
+        status: jobStatus(job, steps),
         attributes: [
             { key: "ci.job", value: { stringValue: String(job.name || "") } },
             { key: "ci.job_id", value: { intValue: String(job.id ?? 0) } },
@@ -446,6 +455,9 @@ function runSampleLoop() {
         fs_1.default.appendFileSync(CSV_PATH, COLUMNS.map((c) => sample[c.key]).join(",") + "\n");
     }, interval * 1000);
 }
+function matrixLabel(raw) {
+    return raw === "null" ? undefined : raw?.replace(/\s+/g, " ").trim();
+}
 function start() {
     const interval = process.env.INPUT_INTERVAL || "5";
     const maxPoints = process.env["INPUT_MAX-POINTS"] || "120";
@@ -459,6 +471,9 @@ function start() {
     saveState("pid", String(child.pid));
     saveState("maxPoints", maxPoints);
     saveState("interval", interval);
+    const matrix = matrixLabel(process.env.INPUT_MATRIX);
+    if (matrix)
+        saveState("matrix", matrix);
     const token = process.env["INPUT_GITHUB-TOKEN"];
     if (token)
         saveState("token", token);
@@ -496,12 +511,10 @@ async function apiGet(path, token) {
                 "user-agent": "resource-sampler",
             },
         });
-        if (res.status !== 200)
-            return null;
-        return await res.json();
+        return { status: res.status, data: res.ok ? await res.json() : null };
     }
     catch {
-        return null;
+        return { status: null, data: null };
     }
 }
 function selectJob(jobs, runner, runAttempt) {
@@ -520,7 +533,11 @@ async function fetchJob() {
         return null;
     }
     for (let attempt = 0; attempt < 5; attempt++) {
-        const data = (await apiGet(`/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&filter=latest`, token));
+        const { status, data } = await apiGet(`/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&filter=latest`, token);
+        if (status && status >= 400 && status < 500) {
+            console.log(`[resource-sampler] step timings skipped: HTTP ${status} from the jobs API (does the job have actions: read?)`);
+            return null;
+        }
         const job = selectJob(data?.jobs, runner, runAttempt);
         if (job)
             return job;
@@ -563,31 +580,22 @@ function buildWaterfall(steps) {
     lines.push("```", "");
     return lines.join("\n");
 }
-async function publish() {
-    const pid = process.env.STATE_pid;
-    if (pid) {
-        try {
-            process.kill(Number(pid));
-        }
-        catch { }
-    }
-    if (!fs_1.default.existsSync(CSV_PATH)) {
-        appendSummary("### Resource usage\n_No samples collected._\n");
-        return;
-    }
-    const rows = fs_1.default
+function downsampleMax(ys, maxPoints) {
+    const size = ys.length > maxPoints ? Math.ceil(ys.length / maxPoints) : 1;
+    return ys.flatMap((_, i) => (i % size === 0 ? [Math.max(...ys.slice(i, i + size))] : []));
+}
+function readRows() {
+    if (!fs_1.default.existsSync(CSV_PATH))
+        return [];
+    return fs_1.default
         .readFileSync(CSV_PATH, "utf8")
         .trim()
         .split("\n")
         .slice(1)
         .filter(Boolean)
         .map((l) => l.split(",").map(Number));
-    if (rows.length === 0) {
-        appendSummary("### Resource usage\n_No samples collected (job too short)._\n");
-        return;
-    }
-    const maxPoints = Number(process.env.STATE_maxPoints || "60");
-    const interval = process.env.STATE_interval || "5";
+}
+function buildCharts(rows, maxPoints, interval) {
     const peak = rows.reduce((p, r) => ({
         mem: Math.max(p.mem, r[COL.mem]),
         cpu: Math.max(p.cpu, r[COL.cpu]),
@@ -595,33 +603,22 @@ async function publish() {
         disk: Math.max(p.disk, r[COL.disk]),
         net: Math.max(p.net, r[COL.netRx], r[COL.netTx]),
     }), { mem: 0, cpu: 0, iowait: 0, disk: 0, net: 0 });
-    const step = rows.length > maxPoints ? Math.ceil(rows.length / maxPoints) : 1;
-    const picked = rows.filter((_, i) => i % step === 0 || i === rows.length - 1);
+    const plot = (col) => downsampleMax(rows.map((r) => r[col]), maxPoints);
     const xMax = rows[rows.length - 1][COL.elapsed];
-    const mem = picked.map((r) => r[COL.mem]);
-    const cpu = picked.map((r) => r[COL.cpu]);
-    const iowait = picked.map((r) => r[COL.iowait]);
-    const disk = picked.map((r) => r[COL.disk]);
-    const netRx = picked.map((r) => r[COL.netRx]);
-    const netTx = picked.map((r) => r[COL.netTx]);
+    const mem = plot(COL.mem);
+    const cpu = plot(COL.cpu);
+    const iowait = plot(COL.iowait);
+    const disk = plot(COL.disk);
+    const netRx = plot(COL.netRx);
+    const netTx = plot(COL.netTx);
     const memMax = Math.round(peak.mem * 1.1) + 1;
     const diskMax = Math.round(peak.disk * 1.1) + 1;
     const netMax = Math.round(peak.net * 1.1) + 1;
-    let waterfall = "";
-    const job = await fetchJob();
-    const steps = job?.steps || null;
-    if (steps)
-        waterfall = buildWaterfall(steps);
-    const originMs = fs_1.default.existsSync(START_PATH) ? Number(fs_1.default.readFileSync(START_PATH, "utf8")) : NaN;
-    appendSummary([
-        "### Resource usage",
-        "",
+    return [
         `Peak CPU **${peak.cpu}%** · peak memory **${peak.mem} MB** · peak iowait **${peak.iowait}%** · peak disk **${peak.disk} MB/s** · peak network **${peak.net} MB/s** · sampled every ${interval}s over ${rows.length} points.`,
         "",
         "**CPU (% of all cores)**",
-        buildChart("CPU percent over time (s)", "percent", 100, xMax, [
-            { ys: cpu, color: CPU_COLOR },
-        ]),
+        buildChart("CPU percent over time (s)", "percent", 100, xMax, [{ ys: cpu, color: CPU_COLOR }]),
         "**Memory (MB)**",
         buildChart("Memory used (MB) over time (s)", "MB", memMax, xMax, [
             { ys: mem, color: MEM_COLOR },
@@ -631,16 +628,35 @@ async function publish() {
             { ys: iowait, color: IOWAIT_COLOR },
         ]),
         "**Disk throughput (MB/s, read+write)**",
-        buildChart("Disk MB/s over time (s)", "MB/s", diskMax, xMax, [
-            { ys: disk, color: DISK_COLOR },
-        ]),
+        buildChart("Disk MB/s over time (s)", "MB/s", diskMax, xMax, [{ ys: disk, color: DISK_COLOR }]),
         "**Network (MB/s) — RX (blue) / TX (orange)**",
         buildChart("Network MB/s over time (s)", "MB/s", netMax, xMax, [
             { ys: netRx, color: NET_RX_COLOR },
             { ys: netTx, color: NET_TX_COLOR },
         ]),
-        waterfall,
-    ].join("\n"));
+    ].join("\n");
+}
+async function publish() {
+    const pid = process.env.STATE_pid;
+    if (pid) {
+        try {
+            process.kill(Number(pid));
+        }
+        catch { }
+    }
+    const rows = readRows();
+    const maxPoints = Number(process.env.STATE_maxPoints);
+    const interval = process.env.STATE_interval;
+    let waterfall = "";
+    const job = await fetchJob();
+    const steps = job?.steps || null;
+    if (steps)
+        waterfall = buildWaterfall(steps);
+    const originMs = fs_1.default.existsSync(START_PATH) ? Number(fs_1.default.readFileSync(START_PATH, "utf8")) : NaN;
+    const usage = rows.length > 0
+        ? buildCharts(rows, maxPoints, interval)
+        : `_No samples collected (needs a Linux runner and a job longer than ${interval}s)._\n`;
+    appendSummary(["### Resource usage", "", usage, waterfall].join("\n"));
     await Promise.all([
         pushOtlp(rows, originMs),
         pushTraces(job, steps),
