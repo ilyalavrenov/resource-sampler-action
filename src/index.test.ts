@@ -740,3 +740,8 @@ test("buildStepTable attributes samples to the step they ran in", () => {
   ]);
   assert.equal(buildStepTable(rows, steps, NaN, 5), "");
 });
+
+test("trace id matches OTel's githubreceiver for the same run and attempt", () => {
+  const span = buildTracePayload(JOB, JOB.steps!, ENV)!.resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(span.traceId, "0330c15a8d3e153086738dd3191a6497"); // sha256("421t")[0:32]
+});
