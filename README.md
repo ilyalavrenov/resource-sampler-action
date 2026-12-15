@@ -39,14 +39,15 @@ count down.
 
 ## Inputs
 
-| Input           | Default                 | Description                                        |
-| --------------- | ----------------------- | -------------------------------------------------- |
-| `interval`      | `5`                     | Seconds between samples.                           |
-| `max-points`    | `120`                   | Max points plotted per chart (max of each bucket). |
-| `github-token`  | `${{ github.token }}`   | Reads step timings for the table and waterfall.    |
-| `matrix`        | `${{ toJSON(matrix) }}` | Sent as `ci_matrix` to tell matrix jobs apart.     |
-| `otlp-endpoint` | `""`                    | OTLP/HTTP endpoint. Unset disables the push.       |
-| `otlp-auth`     | `""`                    | `Authorization` header for the endpoint.           |
+| Input           | Default                   | Description                                        |
+| --------------- | ------------------------- | -------------------------------------------------- |
+| `interval`      | `5`                       | Seconds between samples.                           |
+| `max-points`    | `120`                     | Max points plotted per chart (max of each bucket). |
+| `github-token`  | `${{ github.token }}`     | Reads step timings for the table and waterfall.    |
+| `job-id`        | `${{ job.check_run_id }}` | Job to read step timings from.                     |
+| `matrix`        | `${{ toJSON(matrix) }}`   | Sent as `ci_matrix` to tell matrix jobs apart.     |
+| `otlp-endpoint` | `""`                      | OTLP/HTTP endpoint. Unset disables the push.       |
+| `otlp-auth`     | `""`                      | `Authorization` header for the endpoint.           |
 
 ## License
 
