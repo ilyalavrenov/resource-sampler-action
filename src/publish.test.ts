@@ -13,8 +13,8 @@ Object.assign(process.env, {
   GITHUB_REPOSITORY: "octocat/hello-world",
   GITHUB_RUN_ID: "42",
   GITHUB_RUN_ATTEMPT: "1",
-  RUNNER_NAME: "mine",
   STATE_token: "t",
+  STATE_jobId: "7",
   STATE_otlpEndpoint: "https://otlp.example.com/otlp",
   STATE_otlpAuth: "Basic x",
 });
@@ -23,9 +23,7 @@ test.after(() => fs.rmSync(dir, { recursive: true }));
 test("a job with no samples still gets its waterfall, trace and duration", async (t) => {
   const { publish } = await import("./index.js");
   const job = {
-    id: 1,
     name: "quick",
-    runner_name: "mine",
     started_at: "2025-01-01T00:00:00Z",
     steps: [
       {
@@ -38,8 +36,8 @@ test("a job with no samples still gets its waterfall, trace and duration", async
   };
   const pushed: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string | URL, init?: RequestInit) => {
-    const { hostname, pathname } = new URL(url);
-    if (hostname === "api.github.com") return Response.json({ jobs: [job] });
+    const { pathname } = new URL(url);
+    if (pathname === "/repos/octocat/hello-world/actions/jobs/7") return Response.json(job);
     pushed.push(`${pathname} ${String(init?.body).includes("ci.runner.job.duration")}`);
     return new Response();
   });

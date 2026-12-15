@@ -10,7 +10,6 @@ import {
   ciResourceAttributes,
   spanStatus,
   allSteps,
-  selectJob,
   postOtlp,
   OTLP_METRICS,
   parseDefaultRouteIface,
@@ -35,9 +34,6 @@ type GhJob = {
   started_at?: string | null;
   completed_at?: string | null;
   steps?: GhStep[];
-  runner_name?: string;
-  run_attempt?: number | string | null;
-  status?: string;
 };
 type IdGen = (bytes: number) => string;
 
@@ -332,12 +328,11 @@ test("postOtlp routes the traces signal to /v1/traces", async () => {
   assert.equal(seenPath, "/otlp/v1/traces");
 });
 
-// conclusion: null + status: in_progress mirrors the real Actions API shape
+// conclusion: null mirrors the real Actions API shape
 // while the job is still running at post time.
 const JOB: GhJob = {
   id: 999,
   name: "test",
-  status: "in_progress",
   conclusion: null,
   started_at: "2025-01-01T00:00:00Z",
   completed_at: null,
@@ -460,45 +455,6 @@ test("allSteps keeps every timestamped step, drops untimed ones", () => {
     rows.map((r) => r.name),
     ["Set up job", "Sample resource usage", "go test", "Post Sample resource usage"],
   );
-});
-
-test("selectJob matches on runner_name regardless of status (completed too)", () => {
-  const jobs: GhJob[] = [
-    { id: 1, runner_name: "other", status: "completed", run_attempt: 1 },
-    { id: 2, runner_name: "mine", status: "completed", run_attempt: 1 },
-  ];
-  assert.equal(selectJob(jobs, "mine", "1")!.id, 2);
-});
-
-test("selectJob matches an in_progress job too", () => {
-  const jobs: GhJob[] = [{ id: 7, runner_name: "mine", status: "in_progress", run_attempt: 1 }];
-  assert.equal(selectJob(jobs, "mine", "1")!.id, 7);
-});
-
-test("selectJob disambiguates re-runs by run_attempt", () => {
-  const jobs: GhJob[] = [
-    { id: 1, runner_name: "mine", status: "completed", run_attempt: 1 },
-    { id: 2, runner_name: "mine", status: "in_progress", run_attempt: 2 },
-  ];
-  assert.equal(selectJob(jobs, "mine", "2")!.id, 2);
-});
-
-test("selectJob ignores run_attempt when either side lacks it", () => {
-  assert.equal(selectJob([{ id: 5, runner_name: "mine" }], "mine", "3")!.id, 5);
-  assert.equal(
-    selectJob([{ id: 6, runner_name: "mine", run_attempt: 3 }], "mine", undefined)!.id,
-    6,
-  );
-});
-
-test("selectJob returns undefined when no runner matches or the list is empty", () => {
-  assert.equal(selectJob([{ id: 1, runner_name: "other" }], "mine", "1"), undefined);
-  assert.equal(selectJob([], "mine", "1"), undefined);
-  assert.equal(selectJob(null, "mine", "1"), undefined);
-});
-
-test("selectJob skips a match that has no id (job not yet materialized)", () => {
-  assert.equal(selectJob([{ runner_name: "mine", run_attempt: 1 }], "mine", "1"), undefined);
 });
 
 test("buildTracePayload returns null when the job start is unparseable", () => {

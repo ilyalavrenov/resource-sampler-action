@@ -26,6 +26,10 @@ inputs:
     description: Token used to read this job's step timings for the waterfall.
     required: false
     default: ${{ github.token }}
+  job-id:
+    description: Job whose step timings to read. The default is the current job.
+    required: false
+    default: ${{ job.check_run_id }}
   matrix:
     description: >-
       Sent as the ci.matrix attribute so matrix jobs don't share a series.

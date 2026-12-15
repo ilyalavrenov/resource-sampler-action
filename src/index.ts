@@ -92,9 +92,6 @@ type GhJob = {
   started_at?: string | null;
   completed_at?: string | null;
   steps?: GhStep[];
-  runner_name?: string;
-  run_attempt?: number | string | null;
-  status?: string;
 };
 type IdGen = (bytes: number) => string;
 type ChartSeries = { ys: (number | undefined)[]; color: string };
@@ -605,6 +602,8 @@ function start(): void {
   if (matrix) saveState("matrix", matrix);
   const token = process.env["INPUT_GITHUB-TOKEN"];
   if (token) saveState("token", token);
+  const jobId = process.env["INPUT_JOB-ID"];
+  if (jobId) saveState("jobId", jobId);
   const otlpEndpoint = process.env["INPUT_OTLP-ENDPOINT"];
   const otlpAuth = process.env["INPUT_OTLP-AUTH"];
   if (otlpEndpoint) saveState("otlpEndpoint", otlpEndpoint);
@@ -658,52 +657,30 @@ async function apiGet(
   }
 }
 
-// Deliberately does not gate on status === 'in_progress': a fast job can flip
-// to 'completed' before post polls, which would make that filter never match
-// and burn the whole retry budget.
-function selectJob(
-  jobs: GhJob[] | null | undefined,
-  runner: string,
-  runAttempt: string | undefined,
-): GhJob | undefined {
-  return (jobs || []).find(
-    (j) =>
-      j.id &&
-      j.runner_name === runner &&
-      (runAttempt == null || j.run_attempt == null || String(j.run_attempt) === String(runAttempt)),
-  );
-}
-
 async function fetchJob(): Promise<GhJob | null> {
   const token = process.env.STATE_token || process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
-  const runId = process.env.GITHUB_RUN_ID;
-  const runner = process.env.RUNNER_NAME;
-  const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-  if (!token || !repo || !runId || !runner) {
+  const jobId = process.env.STATE_jobId;
+  if (!token || !repo || !jobId) {
     console.log(
-      `[resource-sampler] step timings skipped: token=${!!token} repo=${!!repo} runId=${!!runId} runner=${!!runner}`,
+      `[resource-sampler] step timings skipped: token=${!!token} repo=${!!repo} jobId=${!!jobId}`,
     );
     return null;
   }
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { status, data } = await apiGet(
-      `/repos/${repo}/actions/runs/${runId}/jobs?per_page=100&filter=latest`,
-      token,
-    );
+    const { status, data } = await apiGet(`/repos/${repo}/actions/jobs/${jobId}`, token);
+    if (data) return data as GhJob;
     if (status && status >= 400 && status < 500) {
       console.log(
         `[resource-sampler] step timings skipped: HTTP ${status} from the jobs API (does the job have actions: read?)`,
       );
       return null;
     }
-    const job = selectJob((data as { jobs?: GhJob[] } | null)?.jobs, runner, runAttempt);
-    if (job) return job;
     await new Promise((r) => setTimeout(r, 1000));
   }
 
-  console.log(`[resource-sampler] step timings skipped: no job matched runner ${runner}`);
+  console.log("[resource-sampler] step timings skipped: the jobs API is unavailable");
   return null;
 }
 
@@ -907,7 +884,6 @@ export {
   ciResourceAttributes,
   spanStatus,
   allSteps,
-  selectJob,
   postOtlp,
   OTLP_METRICS,
   parseDefaultRouteIface,
