@@ -31,10 +31,11 @@ you just get the summary. The push is best-effort and never fails the job.
 ```
 
 Metrics arrive as `ci_runner_*` gauges, job duration as
-`ci_runner_job_duration_seconds`, and each run as a trace of its steps. The
-low-cardinality dimensions (`ci_repo`, `ci_workflow`, `ci_job`, `ci_branch`,
-`ci_run_id`, plus `ci_matrix` in matrix jobs) go on every datapoint. Commit SHA,
-runner name and PR number stay off the metrics to keep the series count down.
+`ci_runner_job_duration_seconds`, and each run as one trace of its jobs and
+steps. The low-cardinality dimensions (`ci_repo`, `ci_workflow`, `ci_job`,
+`ci_branch`, `ci_run_id`, plus `ci_matrix` in matrix jobs) go on every datapoint.
+Commit SHA, runner name and PR number stay off the metrics to keep the series
+count down.
 
 ## Inputs
 

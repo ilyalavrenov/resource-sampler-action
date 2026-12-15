@@ -268,6 +268,10 @@ async function pushOtlp(rows, originMs) {
 function genId(bytes) {
     return crypto_1.default.randomBytes(bytes).toString("hex");
 }
+function runTraceId(env) {
+    const run = `${env.GITHUB_RUN_ID}${env.GITHUB_RUN_ATTEMPT}t`;
+    return crypto_1.default.createHash("sha256").update(run).digest("hex").slice(0, 32);
+}
 function spanStatus(conclusion) {
     if (conclusion === "success")
         return { code: 1 };
@@ -297,7 +301,7 @@ function buildTracePayload(job, steps, env, idGen = genId) {
     if (!bounds)
         return null;
     const { start: jobStart, end: jobEnd } = bounds;
-    const traceId = idGen(16);
+    const traceId = runTraceId(env);
     const rootId = idGen(8);
     const rootSpan = {
         traceId,

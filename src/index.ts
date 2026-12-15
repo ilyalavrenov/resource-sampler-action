@@ -356,6 +356,12 @@ function genId(bytes: number): string {
   return crypto.randomBytes(bytes).toString("hex");
 }
 
+// https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/f953484a157760796bb45c80972eb32ddc7bce6e/receiver/githubreceiver/trace_event_handling.go#L91-L107
+function runTraceId(env: Env): string {
+  const run = `${env.GITHUB_RUN_ID}${env.GITHUB_RUN_ATTEMPT}t`;
+  return crypto.createHash("sha256").update(run).digest("hex").slice(0, 32);
+}
+
 function spanStatus(conclusion: string | null): OtlpSpanStatus {
   if (conclusion === "success") return { code: 1 };
   if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "cancelled") {
@@ -400,7 +406,7 @@ function buildTracePayload(
   if (!bounds) return null;
   const { start: jobStart, end: jobEnd } = bounds;
 
-  const traceId = idGen(16);
+  const traceId = runTraceId(env);
   const rootId = idGen(8);
 
   const rootSpan: OtlpSpan = {
