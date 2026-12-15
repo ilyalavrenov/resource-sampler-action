@@ -730,7 +730,7 @@ function buildStepTable(
     const mem = during(COL.mem, 0);
     if (cpu.length === 0 || mem.length === 0) return [];
     const avg = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
-    const name = s.name.replace(/\|/g, "&#124;");
+    const name = `\`\` ${s.name.split("|").join("\\|")} \`\``;
     const secs = Math.round((s.end - s.start) / 1000);
     return `| ${name} | ${secs}s | ${avg(cpu)}% | ${Math.round(Math.max(...cpu))}% | ${avg(mem)} MB | ${Math.max(...mem)} MB |`;
   });
