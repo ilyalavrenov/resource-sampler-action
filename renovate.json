@@ -17,6 +17,13 @@
         "@types/node"
       ],
       "allowedVersions": "24.x"
+    },
+    {
+      "matchPackageNames": [
+        "oxfmt",
+        "oxlint"
+      ],
+      "groupName": "oxc"
     }
   ],
   "osvVulnerabilityAlerts": true,
